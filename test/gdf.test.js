@@ -338,6 +338,22 @@ describe('gdf: packagers', function() {
     expect(sandbox().read('Dockerfile')).to.include('ARG PNPM_VERSION=9.1.2')
   })
 
+  it('generates a usable Bun image without a local Bun installation', async function() {
+    sandbox().write('bun.lock', '')
+    await sandbox().run({ packageManager: 'bun@1.2.20' })
+    expect(sandbox().read('Dockerfile')).to.include('ARG BUN_VERSION=1.2.20\n')
+
+    await sandbox().run({})
+    expect(sandbox().read('Dockerfile')).to.include('ARG BUN_VERSION=1\n')
+  })
+
+  it('prefers the project Bun version over the installed version', async function() {
+    sandbox().stub('bun', 'echo 1.1.20\n')
+    sandbox().write('bun.lock', '')
+    await sandbox().run({ packageManager: 'bun@1.2.20' })
+    expect(sandbox().read('Dockerfile')).to.include('ARG BUN_VERSION=1.2.20\n')
+  })
+
   for (const lockfile of ['bun.lockb', 'bun.lock']) {
     it(`uses bun with a ${lockfile}`, async function() {
       sandbox().stub('bun', 'echo 1.1.20\n')
