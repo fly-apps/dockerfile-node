@@ -614,11 +614,17 @@ export class GDF {
   get bunVersion() {
     if (this.#packager !== 'bun') return
 
+    const pinned = this.#pj.packageManager?.match(/^bun@(\d+\.\d+\.\d+)(?:\+[^ ]+)?$/)?.[1]
+    if (pinned) return pinned
+
     try {
-      return execSync('bun --version', { encoding: 'utf8' })
+      const version = execSync('bun --version', { encoding: 'utf8' })
         .match(/\d+\.\d+\.\d+/)?.[0]
+      if (version) return version
     } catch {
     }
+
+    return '1'
   }
 
   // classic version of yarn (installed by default)
