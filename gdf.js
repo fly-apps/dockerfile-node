@@ -6,6 +6,7 @@ import { execSync } from 'node:child_process'
 
 import * as ejs from 'ejs'
 import chalk from 'chalk'
+import semver from 'semver'
 import * as Diff from 'diff'
 import * as ShellQuote from 'shell-quote'
 
@@ -206,6 +207,11 @@ export class GDF {
   get remix() {
     return !!(this.#pj.dependencies?.remix ||
       this.#pj.dependencies?.['@remix-run/node'])
+  }
+
+  get hono() {
+    return !!(this.#pj.dependencies?.hono ||
+      this.#pj.dependencies?.['@hono/node-server'])
   }
 
   // Does this application use shopify?
@@ -510,6 +516,8 @@ export class GDF {
   get deployEnv() {
     const env = {}
 
+    if (this.hono) env.PORT = this.port
+
     if (this.sqlite3) {
       if (this.epicStack) {
         env.DATABASE_FILENAME = 'sqlite.db'
@@ -581,33 +589,46 @@ export class GDF {
 
   // what node version should be used?
   get nodeVersion() {
-    const ltsVersion = '20.15.0'
+    const running = process.version.match(/\d+\.\d+\.\d+/)?.[0]
+    return this.nodeVersionFor(running)
+  }
 
-    let version = process.version.match(/\d+\.\d+\.\d+/)?.[0] || ltsVersion
+  nodeVersionFor(running) {
+    const supportedLts = '22'
+    const ranges = this.nodeEngineRanges.filter(range => semver.validRange(range))
+    const satisfies = version => ranges.every(range => semver.satisfies(version, range))
 
-    if (this.#pj.engines?.node) {
-      // determine minimal version from package.json
-      const { node } = this.#pj.engines
-      const minversion = node.match(/\d+(\.\d+(\.\d+)?)?/)?.[0].split('.')
-      if (node.includes('>') && !node.includes('=')) {
-        minversion.push(parseInt(minversion.pop()) + 1)
+    if (running && semver.gte(running, semver.coerce(supportedLts)) && satisfies(running)) return running
+    if (satisfies(semver.coerce(supportedLts))) return supportedLts
+    if (running && satisfies(running)) return running
+
+    const minimums = ranges.map(range => semver.minVersion(range)).filter(Boolean)
+      .sort((a, b) => semver.rcompare(a, b))
+    const compatible = minimums.find(satisfies)
+    if (compatible) return compatible.version
+
+    return minimums[0]?.version || supportedLts
+  }
+
+  get nodeEngineRanges() {
+    const ranges = []
+    if (this.#pj.engines?.node) ranges.push(this.#pj.engines.node)
+
+    try {
+      const lock = JSON.parse(fs.readFileSync(path.join(this._appdir, 'package-lock.json'), 'utf-8'))
+      const direct = {
+        ...this.#pj.dependencies,
+        ...this.#pj.devDependencies
       }
 
-      // ensure version is at least the minimum
-      version = version.split('.')
-      for (let i = 0; i < version.length; i++) {
-        if (minversion[i] > version[i]) {
-          version = minversion
-          break
-        } else if (minversion[i] < version[i]) {
-          break
-        }
+      for (const name of Object.keys(direct)) {
+        const range = lock.packages?.[`node_modules/${name}`]?.engines?.node
+        if (range) ranges.push(range)
       }
-
-      version = version.join('.')
+    } catch {
     }
 
-    return version
+    return [...new Set(ranges)]
   }
 
   // what bun version should be used?

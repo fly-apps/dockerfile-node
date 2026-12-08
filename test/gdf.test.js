@@ -638,9 +638,39 @@ describe('gdf: node version', function() {
     expect(gdf.nodeVersion).to.equal('99.1.2')
   })
 
+  it('raises the version for a direct locked dependency', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        '': { dependencies: { server: '1.0.0' } },
+        'node_modules/server': { version: '1.0.0', engines: { node: '>=99.1.2' } }
+      }
+    })
+    const gdf = await sandbox().run({ dependencies: { server: '1.0.0' } })
+    expect(gdf.nodeVersion).to.equal('99.1.2')
+  })
+
+  it('ignores transitive and optional locked dependency engines', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        '': { optionalDependencies: { optional: '1.0.0' } },
+        'node_modules/optional': { version: '1.0.0', engines: { node: '>=99' } },
+        'node_modules/transitive': { version: '1.0.0', engines: { node: '>=99' } }
+      }
+    })
+    const gdf = await sandbox().run({ optionalDependencies: { optional: '1.0.0' } })
+    expect(gdf.nodeVersion).to.equal(currentNode)
+  })
+
+  it('ignores an invalid engine range', async function() {
+    const gdf = await sandbox().run({ engines: { node: 'current' } })
+    expect(gdf.nodeVersion).to.equal(currentNode)
+  })
+
   it('treats a strict > as the next version', async function() {
     const gdf = await sandbox().run({ engines: { node: '>99' } })
-    expect(gdf.nodeVersion).to.equal('100')
+    expect(gdf.nodeVersion).to.equal('100.0.0')
   })
 
   it('keeps the running version when it already satisfies engines.node', async function() {
@@ -649,17 +679,30 @@ describe('gdf: node version', function() {
     expect(gdf.nodeVersion).to.equal(currentNode)
   })
 
-  // BUG: version components are compared as strings, so "8" > "22" and an
-  // app declaring support for node 8+ gets a node 8 image.
-  it.skip('keeps the running version for single digit minimums', async function() {
+  it('keeps an old runtime when the app explicitly requires it', async function() {
+    const gdf = await sandbox().run({ engines: { node: '^18' } })
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('18.16.0')
+  })
+
+  it('replaces an old runtime when dependency metadata requires a newer one', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/server': { version: '1.0.0', engines: { node: '>=20' } }
+      }
+    })
+    const gdf = await sandbox().run({ dependencies: { server: '1.0.0' } })
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('22')
+  })
+
+  it('keeps the running version for single digit minimums', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=8' } })
     expect(gdf.nodeVersion).to.equal(currentNode)
   })
 
-  // BUG: same string comparison; "100" < "22" so the minimum is ignored.
-  it.skip('raises the version for three digit minimums', async function() {
+  it('raises the version for three digit minimums', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=100' } })
-    expect(gdf.nodeVersion).to.equal('100')
+    expect(gdf.nodeVersion).to.equal('100.0.0')
   })
 
   it('installs python-is-python3 on node 17+', async function() {
@@ -999,6 +1042,26 @@ describe('gdf: start command and port', function() {
     const gdf = await sandbox().run({ dependencies: { gatsby: '*' } }, { port: 9999 })
     expect(gdf.port).to.equal(9999)
     expect(sandbox().read('Dockerfile')).to.include('EXPOSE 9999\n')
+  })
+
+  it('sets PORT to the generated service port for Hono', async function() {
+    const gdf = await sandbox().run({
+      scripts: { start: 'node dist/server.js' },
+      dependencies: { hono: '*', '@hono/node-server': '*' }
+    })
+    expect(gdf.port).to.equal(3000)
+    expect(gdf.deployEnv.PORT).to.equal(3000)
+    expect(sandbox().read('Dockerfile')).to.include('ENV PORT=3000\n')
+  })
+
+  it('does not add PORT for an unrecognized Node app', async function() {
+    const gdf = await sandbox().run({ scripts: { start: 'node server.js' } })
+    expect(gdf.deployEnv).not.to.have.property('PORT')
+  })
+
+  it('does not add PORT when Hono is only a development dependency', async function() {
+    const gdf = await sandbox().run({ devDependencies: { hono: '*' } })
+    expect(gdf.deployEnv).not.to.have.property('PORT')
   })
 })
 
