@@ -5,6 +5,7 @@ import { expect } from 'chai'
 import { useSandbox } from './helpers.js'
 
 const currentNode = process.version.match(/\d+\.\d+\.\d+/)[0]
+const defaultNode = parseInt(currentNode) >= 24 ? currentNode : '24'
 
 describe('gdf: framework detection', function() {
   const sandbox = useSandbox()
@@ -627,10 +628,10 @@ describe('gdf: system packages', function() {
 describe('gdf: node version', function() {
   const sandbox = useSandbox()
 
-  it('defaults to the running node version', async function() {
+  it('defaults to a supported node version', async function() {
     const gdf = await sandbox().run({})
-    expect(gdf.nodeVersion).to.equal(currentNode)
-    expect(sandbox().read('Dockerfile')).to.include(`ARG NODE_VERSION=${currentNode}`)
+    expect(gdf.nodeVersion).to.equal(defaultNode)
+    expect(sandbox().read('Dockerfile')).to.include(`ARG NODE_VERSION=${defaultNode}`)
   })
 
   it('raises the version to meet engines.node', async function() {
@@ -660,23 +661,22 @@ describe('gdf: node version', function() {
       }
     })
     const gdf = await sandbox().run({ optionalDependencies: { optional: '1.0.0' } })
-    expect(gdf.nodeVersion).to.equal(currentNode)
+    expect(gdf.nodeVersion).to.equal(defaultNode)
   })
 
   it('ignores an invalid engine range', async function() {
     const gdf = await sandbox().run({ engines: { node: 'current' } })
-    expect(gdf.nodeVersion).to.equal(currentNode)
+    expect(gdf.nodeVersion).to.equal(defaultNode)
   })
 
   it('treats a strict > as the next version', async function() {
     const gdf = await sandbox().run({ engines: { node: '>99' } })
-    expect(gdf.nodeVersion).to.equal('100.0.0')
+    expect(gdf.nodeVersion).to.equal('100')
   })
 
-  it('keeps the running version when it already satisfies engines.node', async function() {
-    const major = parseInt(currentNode)
-    const gdf = await sandbox().run({ engines: { node: `>=${major - 2}` } })
-    expect(gdf.nodeVersion).to.equal(currentNode)
+  it('keeps a supported running version when it satisfies engines.node', async function() {
+    const gdf = await sandbox().run({ engines: { node: '>=22' } })
+    expect(gdf.nodeVersionFor('24.2.1')).to.equal('24.2.1')
   })
 
   it('keeps an old runtime when the app explicitly requires it', async function() {
@@ -692,17 +692,44 @@ describe('gdf: node version', function() {
       }
     })
     const gdf = await sandbox().run({ dependencies: { server: '1.0.0' } })
-    expect(gdf.nodeVersionFor('18.16.0')).to.equal('22')
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('24')
   })
+
+  it('prefers a supported branch of a union range', async function() {
+    const gdf = await sandbox().run({ engines: { node: '^20.19.0 || >=22.12.0' } })
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('24')
+    expect(gdf.nodeVersionFor('20.18.0')).to.equal('24')
+    expect(gdf.nodeVersionFor('20.19.5')).to.equal('24')
+  })
+
+  it('finds a supported branch above the start of the supported major', async function() {
+    const gdf = await sandbox().run({ engines: { node: '^20.19.0 || >=24.5.0' } })
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('24.5.0')
+  })
+
+  for (const range of ['^20', '>=26', '20.x']) {
+    it(`uses a floating major tag for ${range}`, async function() {
+      const gdf = await sandbox().run({ engines: { node: range } })
+      const expected = range === '>=26' ? '26' : '20'
+      expect(gdf.nodeVersionFor('18.16.0')).to.equal(expected)
+    })
+  }
+
+  for (const range of ['20.0.0', '>=20 <20.5']) {
+    it(`keeps an exact tag for ${range}`, async function() {
+      const gdf = await sandbox().run({ engines: { node: range } })
+      expect(gdf.nodeVersionFor('18.16.0')).to.equal('20.0.0')
+    })
+  }
 
   it('keeps the running version for single digit minimums', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=8' } })
-    expect(gdf.nodeVersion).to.equal(currentNode)
+    expect(gdf.nodeVersion).to.equal(defaultNode)
   })
 
   it('raises the version for three digit minimums', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=100' } })
-    expect(gdf.nodeVersion).to.equal('100.0.0')
+    expect(gdf.nodeVersion).to.equal('100')
   })
 
   it('installs python-is-python3 on node 17+', async function() {
@@ -1063,6 +1090,13 @@ describe('gdf: start command and port', function() {
     const gdf = await sandbox().run({ devDependencies: { hono: '*' } })
     expect(gdf.deployEnv).not.to.have.property('PORT')
   })
+
+  it('keeps a user-supplied PORT for Hono', async function() {
+    const vars = { base: {}, build: {}, deploy: { PORT: '8080' } }
+    const gdf = await sandbox().run({ dependencies: { hono: '*' } }, { vars })
+    expect(gdf.deployEnv.PORT).to.equal('8080')
+    expect(sandbox().read('Dockerfile')).to.include('ENV PORT="8080"\n')
+  })
 })
 
 describe('gdf: distroless', function() {
@@ -1075,7 +1109,7 @@ describe('gdf: distroless', function() {
 
     const dockerfile = sandbox().read('Dockerfile')
     expect(dockerfile).to.include('FROM gcr.io/distroless/nodejs${NODE_VERSION}') // eslint-disable-line no-template-curly-in-string
-    expect(dockerfile).to.include(`ARG NODE_VERSION=${parseInt(currentNode) & ~1}`)
+    expect(dockerfile).to.include(`ARG NODE_VERSION=${parseInt(defaultNode) & ~1}`)
   })
 
   it('is disabled when an entrypoint is needed', async function() {

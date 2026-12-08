@@ -516,7 +516,7 @@ export class GDF {
   get deployEnv() {
     const env = {}
 
-    if (this.hono) env.PORT = this.port
+    if (this.hono && !('PORT' in this.options.vars.deploy)) env.PORT = this.port
 
     if (this.sqlite3) {
       if (this.epicStack) {
@@ -594,20 +594,39 @@ export class GDF {
   }
 
   nodeVersionFor(running) {
-    const supportedLts = '22'
+    const supportedLts = '24'
     const ranges = this.nodeEngineRanges.filter(range => semver.validRange(range))
     const satisfies = version => ranges.every(range => semver.satisfies(version, range))
+    const format = version => {
+      if (version.minor === 0 && version.patch === 0 && satisfies(`${version.major}.999.999`)) {
+        return version.major.toString()
+      }
+      return version.version
+    }
+
+    const supportedCandidates = [semver.coerce(supportedLts)]
+    for (const range of ranges) {
+      for (const comparators of new semver.Range(range).set) {
+        const minimum = semver.minVersion(comparators.map(comparator => comparator.value).join(' '))
+        if (minimum && minimum.major <= parseInt(supportedLts)) {
+          supportedCandidates.push(semver.compare(minimum, semver.coerce(supportedLts)) > 0
+            ? minimum
+            : semver.coerce(supportedLts))
+        }
+      }
+    }
+    const supported = supportedCandidates.sort((a, b) => semver.compare(a, b)).find(satisfies)
 
     if (running && semver.gte(running, semver.coerce(supportedLts)) && satisfies(running)) return running
-    if (satisfies(semver.coerce(supportedLts))) return supportedLts
+    if (supported) return format(supported)
     if (running && satisfies(running)) return running
 
     const minimums = ranges.map(range => semver.minVersion(range)).filter(Boolean)
       .sort((a, b) => semver.rcompare(a, b))
     const compatible = minimums.find(satisfies)
-    if (compatible) return compatible.version
+    if (compatible) return format(compatible)
 
-    return minimums[0]?.version || supportedLts
+    return minimums[0] ? format(minimums[0]) : supportedLts
   }
 
   get nodeEngineRanges() {
