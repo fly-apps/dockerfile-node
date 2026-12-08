@@ -5,7 +5,7 @@ import { expect } from 'chai'
 import { useSandbox } from './helpers.js'
 
 const currentNode = process.version.match(/\d+\.\d+\.\d+/)[0]
-const defaultNode = parseInt(currentNode) >= 24 ? currentNode : '24'
+const defaultNode = parseInt(currentNode) >= 22 ? currentNode : '24'
 
 describe('gdf: framework detection', function() {
   const sandbox = useSandbox()
@@ -651,6 +651,17 @@ describe('gdf: node version', function() {
     expect(gdf.nodeVersion).to.equal('99.1.2')
   })
 
+  it('raises the version for a direct dependency in a v1 lockfile', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 1,
+      dependencies: {
+        server: { version: '1.0.0', engines: { node: '>=20' } }
+      }
+    })
+    const gdf = await sandbox().run({ dependencies: { server: '1.0.0' } })
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('24')
+  })
+
   it('ignores transitive and optional locked dependency engines', async function() {
     sandbox().write('package-lock.json', {
       lockfileVersion: 3,
@@ -676,7 +687,13 @@ describe('gdf: node version', function() {
 
   it('keeps a supported running version when it satisfies engines.node', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=22' } })
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('22.11.0')
     expect(gdf.nodeVersionFor('24.2.1')).to.equal('24.2.1')
+  })
+
+  it('keeps a supported running version without engines.node', async function() {
+    const gdf = await sandbox().run({})
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('22.11.0')
   })
 
   it('keeps an old runtime when the app explicitly requires it', async function() {
@@ -705,6 +722,47 @@ describe('gdf: node version', function() {
   it('finds a supported branch above the start of the supported major', async function() {
     const gdf = await sandbox().run({ engines: { node: '^20.19.0 || >=24.5.0' } })
     expect(gdf.nodeVersionFor('22.11.0')).to.equal('24.5.0')
+  })
+
+  it('uses a supported version for an upper-bound-only range', async function() {
+    const gdf = await sandbox().run({ engines: { node: '<24' } })
+    expect(gdf.nodeVersionFor('25.1.0')).to.equal('22')
+  })
+
+  it('rejects conflicting engine constraints', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/server': { version: '1.0.0', engines: { node: '>=20' } }
+      }
+    })
+
+    let error
+    try {
+      await sandbox().run({
+        engines: { node: '^18' },
+        dependencies: { server: '1.0.0' }
+      })
+    } catch (caught) {
+      error = caught
+    }
+
+    expect(error?.message).to.include('Unable to resolve a Node version satisfying: ^18, >=20')
+    expect(sandbox().exists('Dockerfile')).to.equal(false)
+  })
+
+  it('finds a compatible lower branch across multiple ranges', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/server': { version: '1.0.0', engines: { node: '>=18 <19' } }
+      }
+    })
+    const gdf = await sandbox().run({
+      engines: { node: '^16 || ^18.5' },
+      dependencies: { server: '1.0.0' }
+    })
+    expect(gdf.nodeVersionFor('20.1.0')).to.equal('18.5.0')
   })
 
   for (const range of ['^20', '>=26', '20.x']) {

@@ -594,7 +594,8 @@ export class GDF {
   }
 
   nodeVersionFor(running) {
-    const supportedLts = '24'
+    const minimumSupported = '22'
+    const fallbackLts = '24'
     const ranges = this.nodeEngineRanges.filter(range => semver.validRange(range))
     const satisfies = version => ranges.every(range => semver.satisfies(version, range))
     const format = version => {
@@ -604,29 +605,31 @@ export class GDF {
       return version.version
     }
 
-    const supportedCandidates = [semver.coerce(supportedLts)]
+    const supportedCandidates = [semver.coerce(fallbackLts)]
+    const branchMinimums = []
     for (const range of ranges) {
       for (const comparators of new semver.Range(range).set) {
         const minimum = semver.minVersion(comparators.map(comparator => comparator.value).join(' '))
-        if (minimum && minimum.major <= parseInt(supportedLts)) {
-          supportedCandidates.push(semver.compare(minimum, semver.coerce(supportedLts)) > 0
+        if (minimum) branchMinimums.push(minimum)
+        if (minimum && minimum.major <= parseInt(fallbackLts)) {
+          supportedCandidates.push(semver.compare(minimum, semver.coerce(fallbackLts)) > 0
             ? minimum
-            : semver.coerce(supportedLts))
+            : semver.coerce(fallbackLts))
         }
       }
     }
     const supported = supportedCandidates.sort((a, b) => semver.compare(a, b)).find(satisfies)
 
-    if (running && semver.gte(running, semver.coerce(supportedLts)) && satisfies(running)) return running
+    if (running && semver.gte(running, semver.coerce(minimumSupported)) && satisfies(running)) return running
     if (supported) return format(supported)
     if (running && satisfies(running)) return running
+    if (satisfies(semver.coerce(minimumSupported))) return minimumSupported
 
-    const minimums = ranges.map(range => semver.minVersion(range)).filter(Boolean)
-      .sort((a, b) => semver.rcompare(a, b))
-    const compatible = minimums.find(satisfies)
+    const compatible = branchMinimums.sort((a, b) => semver.rcompare(a, b))
+      .find(version => version.major > 0 && satisfies(version))
     if (compatible) return format(compatible)
 
-    return minimums[0] ? format(minimums[0]) : supportedLts
+    throw new Error(`Unable to resolve a Node version satisfying: ${ranges.join(', ')}`)
   }
 
   get nodeEngineRanges() {
@@ -641,7 +644,8 @@ export class GDF {
       }
 
       for (const name of Object.keys(direct)) {
-        const range = lock.packages?.[`node_modules/${name}`]?.engines?.node
+        const range = lock.packages?.[`node_modules/${name}`]?.engines?.node ||
+          lock.dependencies?.[name]?.engines?.node
         if (range) ranges.push(range)
       }
     } catch {
