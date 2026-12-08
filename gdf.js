@@ -581,9 +581,18 @@ export class GDF {
 
   // what node version should be used?
   get nodeVersion() {
-    const ltsVersion = '20.15.0'
+    return this.nodeVersionFor(process.version.match(/\d+\.\d+\.\d+/)?.[0])
+  }
 
-    let version = process.version.match(/\d+\.\d+\.\d+/)?.[0] || ltsVersion
+  nodeVersionFor(runningVersion) {
+    const ltsVersion = '24'
+
+    let version = runningVersion || ltsVersion
+
+    if (!this.#pj.engines?.node) {
+      const major = parseInt(version)
+      return major >= 22 && major % 2 === 0 ? version : ltsVersion
+    }
 
     if (this.#pj.engines?.node) {
       // determine minimal version from package.json

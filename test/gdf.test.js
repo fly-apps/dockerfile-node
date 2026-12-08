@@ -627,10 +627,33 @@ describe('gdf: system packages', function() {
 describe('gdf: node version', function() {
   const sandbox = useSandbox()
 
-  it('defaults to the running node version', async function() {
+  it('keeps a supported LTS node version', async function() {
     const gdf = await sandbox().run({})
     expect(gdf.nodeVersion).to.equal(currentNode)
     expect(sandbox().read('Dockerfile')).to.include(`ARG NODE_VERSION=${currentNode}`)
+  })
+
+  it('does not derive an unpinned image from an EOL node version', async function() {
+    const gdf = await sandbox().run({})
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('24')
+    expect(gdf.nodeVersionFor('20.19.6')).to.equal('24')
+  })
+
+  it('does not derive an unpinned image from an odd node version', async function() {
+    const gdf = await sandbox().run({})
+    expect(gdf.nodeVersionFor('23.11.1')).to.equal('24')
+  })
+
+  it('keeps supported even release lines for unpinned apps', async function() {
+    const gdf = await sandbox().run({})
+    expect(gdf.nodeVersionFor('22.23.1')).to.equal('22.23.1')
+    expect(gdf.nodeVersionFor('24.11.1')).to.equal('24.11.1')
+    expect(gdf.nodeVersionFor('26.1.0')).to.equal('26.1.0')
+  })
+
+  it('leaves explicit engine handling unchanged', async function() {
+    const gdf = await sandbox().run({ engines: { node: '18.x' } })
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('18.16.0')
   })
 
   it('raises the version to meet engines.node', async function() {
