@@ -651,17 +651,6 @@ describe('gdf: node version', function() {
     expect(gdf.nodeVersion).to.equal('99.1.2')
   })
 
-  it('raises the version for a direct dependency in a v1 lockfile', async function() {
-    sandbox().write('package-lock.json', {
-      lockfileVersion: 1,
-      dependencies: {
-        server: { version: '1.0.0', engines: { node: '>=20' } }
-      }
-    })
-    const gdf = await sandbox().run({ dependencies: { server: '1.0.0' } })
-    expect(gdf.nodeVersionFor('18.16.0')).to.equal('24')
-  })
-
   it('ignores transitive and optional locked dependency engines', async function() {
     sandbox().write('package-lock.json', {
       lockfileVersion: 3,
@@ -729,7 +718,7 @@ describe('gdf: node version', function() {
     expect(gdf.nodeVersionFor('25.1.0')).to.equal('22')
   })
 
-  it('rejects conflicting engine constraints', async function() {
+  it('uses dependency engines when the app engine conflicts', async function() {
     sandbox().write('package-lock.json', {
       lockfileVersion: 3,
       packages: {
@@ -737,18 +726,81 @@ describe('gdf: node version', function() {
       }
     })
 
-    let error
+    const warnings = []
+    const savedWarn = console.warn
+    console.warn = message => warnings.push(message)
+    let gdf
     try {
-      await sandbox().run({
+      gdf = await sandbox().run({
         engines: { node: '^18' },
         dependencies: { server: '1.0.0' }
       })
-    } catch (caught) {
-      error = caught
+    } finally {
+      console.warn = savedWarn
     }
 
-    expect(error?.message).to.include('Unable to resolve a Node version satisfying: ^18, >=20')
-    expect(sandbox().exists('Dockerfile')).to.equal(false)
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('22.11.0')
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('24')
+    expect(sandbox().exists('Dockerfile')).to.equal(true)
+    expect(warnings).to.deep.equal([
+      'engines.node ^18 conflicts with dependency engines >=20; using the dependency engines or a supported fallback'
+    ])
+  })
+
+  it('uses a supported fallback when dependency engines conflict', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/old': { version: '1.0.0', engines: { node: '^18' } },
+        'node_modules/new': { version: '1.0.0', engines: { node: '>=20' } }
+      }
+    })
+
+    const warnings = []
+    const savedWarn = console.warn
+    console.warn = message => warnings.push(message)
+    let gdf
+    try {
+      gdf = await sandbox().run({
+        dependencies: { old: '1.0.0', new: '1.0.0' }
+      })
+    } finally {
+      console.warn = savedWarn
+    }
+
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('22.11.0')
+    expect(gdf.nodeVersionFor('18.16.0')).to.equal('24')
+    expect(warnings).to.deep.equal([
+      'no Node version satisfies ^18, >=20; using a supported fallback'
+    ])
+  })
+
+  it('keeps dependency constraints that match a conflicting app engine', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/old': { version: '1.0.0', engines: { node: '^18' } },
+        'node_modules/new': { version: '1.0.0', engines: { node: '>=20' } }
+      }
+    })
+
+    const warnings = []
+    const savedWarn = console.warn
+    console.warn = message => warnings.push(message)
+    let gdf
+    try {
+      gdf = await sandbox().run({
+        engines: { node: '^18' },
+        dependencies: { old: '1.0.0', new: '1.0.0' }
+      })
+    } finally {
+      console.warn = savedWarn
+    }
+
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('22.11.0')
+    expect(warnings).to.deep.equal([
+      'engines.node ^18 conflicts with dependency engines ^18, >=20; using the dependency engines or a supported fallback'
+    ])
   })
 
   it('finds a compatible lower branch across multiple ranges', async function() {

@@ -93,6 +93,9 @@ export class GDF {
   // dockerfile exists at the time of invocation
   #dockerfileExists = false
 
+  // engine conflicts already reported during this run
+  #nodeEngineWarning = false
+
   get variant() {
     return this.options.alpine ? 'alpine' : 'slim'
   }
@@ -593,11 +596,15 @@ export class GDF {
     return this.nodeVersionFor(running)
   }
 
-  nodeVersionFor(running) {
+  nodeVersionFor(running, ranges = this.nodeEngineRanges.filter(range => semver.validRange(range)), allowRootFallback = true) {
     const minimumSupported = '22'
     const fallbackLts = '24'
-    const ranges = this.nodeEngineRanges.filter(range => semver.validRange(range))
     const satisfies = version => ranges.every(range => semver.satisfies(version, range))
+    const warn = message => {
+      if (this.#nodeEngineWarning) return
+      this.#nodeEngineWarning = true
+      console.warn(message)
+    }
     const format = version => {
       if (version.minor === 0 && version.patch === 0 && satisfies(`${version.major}.999.999`)) {
         return version.major.toString()
@@ -622,19 +629,33 @@ export class GDF {
 
     if (running && semver.gte(running, semver.coerce(minimumSupported)) && satisfies(running)) return running
     if (supported) return format(supported)
-    if (running && satisfies(running)) return running
     if (satisfies(semver.coerce(minimumSupported))) return minimumSupported
+    if (running && satisfies(running)) return running
 
     const compatible = branchMinimums.sort((a, b) => semver.rcompare(a, b))
       .find(version => version.major > 0 && satisfies(version))
     if (compatible) return format(compatible)
 
-    throw new Error(`Unable to resolve a Node version satisfying: ${ranges.join(', ')}`)
+    const root = this.#pj.engines?.node
+    if (allowRootFallback && ranges.length > 1 && ranges.includes(root)) {
+      const dependencies = this.nodeDependencyEngineRanges.filter(range => semver.validRange(range))
+      warn(`engines.node ${root} conflicts with dependency engines ${dependencies.join(', ')}; using the dependency engines or a supported fallback`)
+      return this.nodeVersionFor(running, dependencies, false)
+    }
+
+    warn(`no Node version satisfies ${ranges.join(', ')}; using a supported fallback`)
+    return running && semver.gte(running, semver.coerce(minimumSupported)) ? running : fallbackLts
   }
 
   get nodeEngineRanges() {
     const ranges = []
     if (this.#pj.engines?.node) ranges.push(this.#pj.engines.node)
+    ranges.push(...this.nodeDependencyEngineRanges)
+    return [...new Set(ranges)]
+  }
+
+  get nodeDependencyEngineRanges() {
+    const ranges = []
 
     try {
       const lock = JSON.parse(fs.readFileSync(path.join(this._appdir, 'package-lock.json'), 'utf-8'))
@@ -644,8 +665,7 @@ export class GDF {
       }
 
       for (const name of Object.keys(direct)) {
-        const range = lock.packages?.[`node_modules/${name}`]?.engines?.node ||
-          lock.dependencies?.[name]?.engines?.node
+        const range = lock.packages?.[`node_modules/${name}`]?.engines?.node
         if (range) ranges.push(range)
       }
     } catch {
@@ -1191,6 +1211,7 @@ export class GDF {
     this.options = options
     this._appdir = appdir
     this.#pj = JSON.parse(fs.readFileSync(path.join(appdir, 'package.json'), 'utf-8'))
+    this.#nodeEngineWarning = false
     this.#dockerfileExists = fs.existsSync(path.join(appdir, 'Dockerfile'))
 
     // backwards compatibility with previous definition of --build=defer
