@@ -629,7 +629,7 @@ export class GDF {
 
     if (running && semver.gte(running, semver.coerce(minimumSupported)) && satisfies(running)) return running
     if (supported) return format(supported)
-    if (satisfies(semver.coerce(minimumSupported))) return minimumSupported
+    if (satisfies(semver.coerce(minimumSupported))) return format(semver.coerce(minimumSupported))
     if (running && satisfies(running)) return running
 
     const compatible = branchMinimums.sort((a, b) => semver.rcompare(a, b))

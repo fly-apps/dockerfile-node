@@ -747,6 +747,27 @@ describe('gdf: node version', function() {
     ])
   })
 
+  it('rechecks dependency engines after ignoring a conflicting app engine', async function() {
+    sandbox().write('package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/server': { version: '1.0.0', engines: { node: '>=24.5' } }
+      }
+    })
+    const savedWarn = console.warn
+    console.warn = () => {}
+    let gdf
+    try {
+      gdf = await sandbox().run({
+        engines: { node: '^18' },
+        dependencies: { server: '1.0.0' }
+      })
+    } finally {
+      console.warn = savedWarn
+    }
+    expect(gdf.nodeVersionFor('22.11.0')).to.equal('24.5.0')
+  })
+
   it('uses a supported fallback when dependency engines conflict', async function() {
     sandbox().write('package-lock.json', {
       lockfileVersion: 3,
@@ -816,6 +837,18 @@ describe('gdf: node version', function() {
     })
     expect(gdf.nodeVersionFor('20.1.0')).to.equal('18.5.0')
   })
+
+  it('prefers supported Node 22 over an EOL runtime when both satisfy', async function() {
+    const gdf = await sandbox().run({ engines: { node: '^18 || ^20 || ^22' } })
+    expect(gdf.nodeVersionFor('20.18.0')).to.equal('22')
+  })
+
+  for (const range of ['22.0.x', '<22.5']) {
+    it(`keeps precision for ${range}`, async function() {
+      const gdf = await sandbox().run({ engines: { node: range } })
+      expect(gdf.nodeVersionFor('25.1.0')).to.equal('22.0.0')
+    })
+  }
 
   for (const range of ['^20', '>=26', '20.x']) {
     it(`uses a floating major tag for ${range}`, async function() {
