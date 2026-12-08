@@ -4,7 +4,8 @@ import { expect } from 'chai'
 
 import { useSandbox } from './helpers.js'
 
-const currentNode = process.version.match(/\d+\.\d+\.\d+/)[0]
+const currentNode = process.version.replace(/^v/, '')
+const currentStableNode = currentNode.match(/\d+\.\d+\.\d+/)[0]
 
 describe('gdf: framework detection', function() {
   const sandbox = useSandbox()
@@ -629,8 +630,9 @@ describe('gdf: node version', function() {
 
   it('keeps a supported LTS node version', async function() {
     const gdf = await sandbox().run({})
-    expect(gdf.nodeVersion).to.equal(currentNode)
-    expect(sandbox().read('Dockerfile')).to.include(`ARG NODE_VERSION=${currentNode}`)
+    const expectedNode = gdf.nodeVersionFor(currentNode)
+    expect(gdf.nodeVersion).to.equal(expectedNode)
+    expect(sandbox().read('Dockerfile')).to.include(`ARG NODE_VERSION=${expectedNode}`)
   })
 
   it('does not derive an unpinned image from an EOL node version', async function() {
@@ -642,13 +644,16 @@ describe('gdf: node version', function() {
   it('does not derive an unpinned image from an odd node version', async function() {
     const gdf = await sandbox().run({})
     expect(gdf.nodeVersionFor('23.11.1')).to.equal('24')
+    expect(gdf.nodeVersionFor('27.0.0-alpha.0.2.0')).to.equal('24')
   })
 
-  it('keeps supported even release lines for unpinned apps', async function() {
+  it('keeps supported release lines for unpinned apps', async function() {
     const gdf = await sandbox().run({})
     expect(gdf.nodeVersionFor('22.23.1')).to.equal('22.23.1')
     expect(gdf.nodeVersionFor('24.11.1')).to.equal('24.11.1')
     expect(gdf.nodeVersionFor('26.1.0')).to.equal('26.1.0')
+    expect(gdf.nodeVersionFor('27.1.0')).to.equal('27.1.0')
+    expect(gdf.nodeVersionFor('29.1.0')).to.equal('29.1.0')
   })
 
   it('leaves explicit engine handling unchanged', async function() {
@@ -667,16 +672,16 @@ describe('gdf: node version', function() {
   })
 
   it('keeps the running version when it already satisfies engines.node', async function() {
-    const major = parseInt(currentNode)
+    const major = parseInt(currentStableNode)
     const gdf = await sandbox().run({ engines: { node: `>=${major - 2}` } })
-    expect(gdf.nodeVersion).to.equal(currentNode)
+    expect(gdf.nodeVersion).to.equal(currentStableNode)
   })
 
   // BUG: version components are compared as strings, so "8" > "22" and an
   // app declaring support for node 8+ gets a node 8 image.
   it.skip('keeps the running version for single digit minimums', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=8' } })
-    expect(gdf.nodeVersion).to.equal(currentNode)
+    expect(gdf.nodeVersion).to.equal(currentStableNode)
   })
 
   // BUG: same string comparison; "100" < "22" so the minimum is ignored.
@@ -1035,7 +1040,9 @@ describe('gdf: distroless', function() {
 
     const dockerfile = sandbox().read('Dockerfile')
     expect(dockerfile).to.include('FROM gcr.io/distroless/nodejs${NODE_VERSION}') // eslint-disable-line no-template-curly-in-string
-    expect(dockerfile).to.include(`ARG NODE_VERSION=${parseInt(currentNode) & ~1}`)
+    expect(dockerfile).to.include(`ARG NODE_VERSION=${gdf.distrolessNodeVersion}`)
+    expect(gdf.distrolessNodeVersionFor('23.11.1')).to.equal(22)
+    expect(gdf.distrolessNodeVersionFor('27.1.0')).to.equal(27)
   })
 
   it('is disabled when an entrypoint is needed', async function() {

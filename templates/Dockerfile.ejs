@@ -6,7 +6,7 @@ ARG BUN_VERSION=<%= bunVersion %>
 FROM oven/bun:${BUN_VERSION}-<%= variant %> AS base
 <% } else { -%>
 # Adjust NODE_VERSION as desired
-ARG NODE_VERSION=<%= distroless ? (parseInt(nodeVersion) & ~1) : nodeVersion %>
+ARG NODE_VERSION=<%= distroless ? distrolessNodeVersion : nodeVersion %>
 FROM node:${NODE_VERSION}-<%= variant %> AS <% if (distroless) { -%>build<% } else { %>base<% } %>
 <% } -%>
 

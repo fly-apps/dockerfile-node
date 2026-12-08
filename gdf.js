@@ -581,7 +581,7 @@ export class GDF {
 
   // what node version should be used?
   get nodeVersion() {
-    return this.nodeVersionFor(process.version.match(/\d+\.\d+\.\d+/)?.[0])
+    return this.nodeVersionFor(process.version.replace(/^v/, ''))
   }
 
   nodeVersionFor(runningVersion) {
@@ -591,30 +591,31 @@ export class GDF {
 
     if (!this.#pj.engines?.node) {
       const major = parseInt(version)
-      return major >= 22 && major % 2 === 0 ? version : ltsVersion
+      const stable = /^\d+\.\d+\.\d+$/.test(version)
+      return stable && major >= 22 && (major % 2 === 0 || major >= 27) ? version : ltsVersion
     }
 
-    if (this.#pj.engines?.node) {
-      // determine minimal version from package.json
-      const { node } = this.#pj.engines
-      const minversion = node.match(/\d+(\.\d+(\.\d+)?)?/)?.[0].split('.')
-      if (node.includes('>') && !node.includes('=')) {
-        minversion.push(parseInt(minversion.pop()) + 1)
-      }
+    version = version.match(/\d+\.\d+\.\d+/)?.[0] || ltsVersion
 
-      // ensure version is at least the minimum
-      version = version.split('.')
-      for (let i = 0; i < version.length; i++) {
-        if (minversion[i] > version[i]) {
-          version = minversion
-          break
-        } else if (minversion[i] < version[i]) {
-          break
-        }
-      }
-
-      version = version.join('.')
+    // determine minimal version from package.json
+    const { node } = this.#pj.engines
+    const minversion = node.match(/\d+(\.\d+(\.\d+)?)?/)?.[0].split('.')
+    if (node.includes('>') && !node.includes('=')) {
+      minversion.push(parseInt(minversion.pop()) + 1)
     }
+
+    // ensure version is at least the minimum
+    version = version.split('.')
+    for (let i = 0; i < version.length; i++) {
+      if (minversion[i] > version[i]) {
+        version = minversion
+        break
+      } else if (minversion[i] < version[i]) {
+        break
+      }
+    }
+
+    version = version.join('.')
 
     return version
   }
@@ -673,6 +674,15 @@ export class GDF {
 
     const version = parseInt(this.nodeVersion)
     return (version >= 16)
+  }
+
+  get distrolessNodeVersion() {
+    return this.distrolessNodeVersionFor(this.nodeVersion)
+  }
+
+  distrolessNodeVersionFor(version) {
+    const major = parseInt(version)
+    return major >= 27 ? major : major & ~1
   }
 
   // List of package files needed to install
