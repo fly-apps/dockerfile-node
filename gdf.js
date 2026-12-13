@@ -1232,12 +1232,18 @@ export class GDF {
       }
     }
 
-    // ensure the correct svelte adapter is selected
-    if (this.svelte && fs.existsSync(path.join(appdir, 'svelte.config.js'))) {
-      let config = fs.readFileSync(path.join(appdir, 'svelte.config.js'), 'utf-8')
-      if (config.includes('@sveltejs/adapter-') && !config.includes('@sveltejs/adapter-node')) {
-        config = config.replace(/@sveltejs\/adapter-[-\w]+/, '@sveltejs/adapter-node')
-        fs.writeFileSync(path.join(appdir, 'svelte.config.js'), config)
+    // ensure the correct svelte adapter is selected; newer SvelteKit
+    // templates configure the adapter in vite.config instead of svelte.config.js
+    if (this.svelte) {
+      for (const name of ['svelte.config.js', 'svelte.config.ts', 'vite.config.js', 'vite.config.ts']) {
+        const file = path.join(appdir, name)
+        if (!fs.existsSync(file)) continue
+
+        let config = fs.readFileSync(file, 'utf-8')
+        if (config.includes('@sveltejs/adapter-') && !config.includes('@sveltejs/adapter-node')) {
+          config = config.replace(/@sveltejs\/adapter-[-\w]+/, '@sveltejs/adapter-node')
+          fs.writeFileSync(file, config)
+        }
       }
     }
 

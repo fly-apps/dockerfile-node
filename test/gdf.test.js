@@ -1349,6 +1349,13 @@ describe('gdf: .dockerignore', function() {
 describe('gdf: sveltekit adapter', function() {
   const sandbox = useSandbox()
 
+  // `sv create` on SvelteKit 3 puts the adapter in vite.config.ts and writes no svelte.config.js
+  it('switches vite.config.ts to adapter-node', async function() {
+    sandbox().write('vite.config.ts', "import adapter from '@sveltejs/adapter-auto';\n")
+    await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+    expect(sandbox().read('vite.config.ts')).to.equal("import adapter from '@sveltejs/adapter-node';\n")
+  })
+
   it('switches svelte.config.js to adapter-node', async function() {
     sandbox().write('svelte.config.js', "import adapter from '@sveltejs/adapter-auto'\n")
     await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
