@@ -1362,6 +1362,29 @@ describe('gdf: sveltekit adapter', function() {
     expect(sandbox().read('svelte.config.js')).to.equal("import adapter from '@sveltejs/adapter-node'\n")
   })
 
+  for (const comment of ['// Use @sveltejs/adapter-node on Fly', '// Other option: @sveltejs/adapter-static']) {
+    it(`switches adapter-auto without changing the comment "${comment}"`, async function() {
+      sandbox().write('vite.config.ts', `${comment}\nimport adapter from '@sveltejs/adapter-auto'\n`)
+      await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+      expect(sandbox().read('vite.config.ts')).to.equal(`${comment}\nimport adapter from '@sveltejs/adapter-node'\n`)
+    })
+  }
+
+  it('skips example imports in comments and strings', async function() {
+    const example = "import adapter from '@sveltejs/adapter-auto'"
+    const prefix = `/*\n${example}\n*/\nconst sample = \`\n${example}\n\`\n`
+    sandbox().write('vite.config.js', prefix + 'import auto from "@sveltejs/adapter-auto";\n')
+    await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+    expect(sandbox().read('vite.config.js')).to.equal(prefix + 'import auto from "@sveltejs/adapter-node";\n')
+  })
+
+  it('preserves an explicit adapter-static import', async function() {
+    const config = 'import adapter from "@sveltejs/adapter-static";\n'
+    sandbox().write('vite.config.ts', config)
+    await sandbox().run({ devDependencies: { '@sveltejs/kit': '*', '@sveltejs/adapter-static': '*' } })
+    expect(sandbox().read('vite.config.ts')).to.equal(config)
+  })
+
   it('leaves adapter-node alone', async function() {
     const config = "import adapter from '@sveltejs/adapter-node'\n"
     sandbox().write('svelte.config.js', config)

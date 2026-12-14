@@ -1232,18 +1232,27 @@ export class GDF {
       }
     }
 
-    // ensure the correct svelte adapter is selected; newer SvelteKit
-    // templates configure the adapter in vite.config instead of svelte.config.js
+    // SvelteKit 3 puts the adapter in vite.config. Only switch the
+    // starter's adapter-auto import, preserving explicit adapter choices.
     if (this.svelte) {
       for (const name of ['svelte.config.js', 'svelte.config.ts', 'vite.config.js', 'vite.config.ts']) {
         const file = path.join(appdir, name)
         if (!fs.existsSync(file)) continue
 
-        let config = fs.readFileSync(file, 'utf-8')
-        if (config.includes('@sveltejs/adapter-') && !config.includes('@sveltejs/adapter-node')) {
-          config = config.replace(/@sveltejs\/adapter-[-\w]+/, '@sveltejs/adapter-node')
-          fs.writeFileSync(file, config)
-        }
+        const config = fs.readFileSync(file, 'utf-8')
+        if (!config.includes('@sveltejs/adapter-auto')) continue
+
+        // Only edit a real import. Comments and example code can also mention adapters.
+        const { parse } = await import('es-module-lexer')
+        const [imports] = parse(config, file)
+        const adapter = imports.find(entry =>
+          entry.type === 'static' && !entry.typeOnly &&
+          entry.specifier === '@sveltejs/adapter-auto' && config.startsWith('import', entry.importStart)
+        )
+        if (!adapter) continue
+
+        const updated = config.slice(0, adapter.start) + '@sveltejs/adapter-node' + config.slice(adapter.end)
+        fs.writeFileSync(file, updated)
       }
     }
 
