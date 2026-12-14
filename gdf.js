@@ -1232,27 +1232,34 @@ export class GDF {
       }
     }
 
-    // SvelteKit 3 puts the adapter in vite.config. Only switch the
-    // starter's adapter-auto import, preserving explicit adapter choices.
+    // The SvelteKit image starts build/index.js, which requires adapter-node.
+    // SvelteKit 3 starters configure the adapter in vite.config.
     if (this.svelte) {
       for (const name of ['svelte.config.js', 'svelte.config.ts', 'vite.config.js', 'vite.config.ts']) {
         const file = path.join(appdir, name)
         if (!fs.existsSync(file)) continue
 
         const config = fs.readFileSync(file, 'utf-8')
-        if (!config.includes('@sveltejs/adapter-auto')) continue
+        if (!config.includes('@sveltejs/adapter-')) continue
 
-        // Only edit a real import. Comments and example code can also mention adapters.
         const { parse } = await import('es-module-lexer')
-        const [imports] = parse(config, file)
-        const adapter = imports.find(entry =>
-          entry.type === 'static' && !entry.typeOnly &&
-          entry.specifier === '@sveltejs/adapter-auto' && config.startsWith('import', entry.importStart)
-        )
-        if (!adapter) continue
+        let imports
+        try {
+          imports = parse(config, file)[0]
+        } catch {
+          console.error(`Could not parse ${name}. Check that it uses @sveltejs/adapter-node.`)
+          continue
+        }
 
-        const updated = config.slice(0, adapter.start) + '@sveltejs/adapter-node' + config.slice(adapter.end)
-        fs.writeFileSync(file, updated)
+        // Edit from the end so earlier import offsets stay valid.
+        let updated = config
+        for (const entry of imports.reverse()) {
+          if (entry.type !== 'static' || entry.typeOnly || !config.startsWith('import', entry.importStart)) continue
+          if (!/^@sveltejs\/adapter-[\w-]+$/.test(entry.specifier) || entry.specifier === '@sveltejs/adapter-node') continue
+
+          updated = updated.slice(0, entry.start) + '@sveltejs/adapter-node' + updated.slice(entry.end)
+        }
+        if (updated !== config) fs.writeFileSync(file, updated)
       }
     }
 
