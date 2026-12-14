@@ -1,6 +1,5 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import inquirer from 'inquirer'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
 
@@ -330,6 +329,7 @@ GDF.extend(class extends GDF {
     }
 
     // Multiple files found, prompt user to select one
+    const { default: inquirer } = await import('inquirer')
     const { selectedFile } = await inquirer.prompt([
       {
         type: 'list',

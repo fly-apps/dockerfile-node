@@ -41,6 +41,17 @@ describe('cli', function() {
     expect(sandbox().read('package.json')).to.equal(before)
   })
 
+  it('switches the SvelteKit adapter on first use without WebAssembly', function() {
+    sandbox().write('package.json', { scripts: { build: 'vite build' }, devDependencies: { '@sveltejs/kit': '*' } })
+    sandbox().write('vite.config.ts', "import adapter from '@sveltejs/adapter-auto'\n")
+    execFileSync(process.execPath, ['--no-expose-wasm', cli], {
+      cwd: sandbox().appdir,
+      env: { ...process.env, NODE_ENV: 'test' },
+      stdio: 'pipe'
+    })
+    expect(sandbox().read('vite.config.ts')).to.equal("import adapter from '@sveltejs/adapter-node'\n")
+  })
+
   it('saves boolean flags and reuses them on the next run', function() {
     dockerfile('--alpine', '--link')
     expect(saved()).to.deep.equal({ alpine: true, link: true })

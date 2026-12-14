@@ -1235,6 +1235,10 @@ export class GDF {
     // The SvelteKit image starts build/index.js, which requires adapter-node.
     // SvelteKit 3 starters configure the adapter in vite.config.
     if (this.svelte) {
+      // The WebAssembly build requires SIMD, which isn't available on all Node 16 releases.
+      const { init, parse } = await import('es-module-lexer/js')
+      await init()
+
       for (const name of ['svelte.config.js', 'svelte.config.ts', 'vite.config.js', 'vite.config.ts']) {
         const file = path.join(appdir, name)
         if (!fs.existsSync(file)) continue
@@ -1242,7 +1246,6 @@ export class GDF {
         const config = fs.readFileSync(file, 'utf-8')
         if (!config.includes('@sveltejs/adapter-')) continue
 
-        const { parse } = await import('es-module-lexer')
         let imports
         try {
           imports = parse(config, file)[0]
