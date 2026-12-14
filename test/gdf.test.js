@@ -1349,10 +1349,60 @@ describe('gdf: .dockerignore', function() {
 describe('gdf: sveltekit adapter', function() {
   const sandbox = useSandbox()
 
+  // `sv create` on SvelteKit 3 puts the adapter in vite.config.ts and writes no svelte.config.js
+  it('switches vite.config.ts to adapter-node', async function() {
+    sandbox().write('vite.config.ts', "import adapter from '@sveltejs/adapter-auto';\n")
+    await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+    expect(sandbox().read('vite.config.ts')).to.equal("import adapter from '@sveltejs/adapter-node';\n")
+  })
+
   it('switches svelte.config.js to adapter-node', async function() {
     sandbox().write('svelte.config.js', "import adapter from '@sveltejs/adapter-auto'\n")
     await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
     expect(sandbox().read('svelte.config.js')).to.equal("import adapter from '@sveltejs/adapter-node'\n")
+  })
+
+  for (const comment of ['// Use @sveltejs/adapter-node on Fly', '// Other option: @sveltejs/adapter-static']) {
+    it(`switches adapter-auto without changing the comment "${comment}"`, async function() {
+      sandbox().write('vite.config.ts', `${comment}\nimport adapter from '@sveltejs/adapter-auto'\n`)
+      await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+      expect(sandbox().read('vite.config.ts')).to.equal(`${comment}\nimport adapter from '@sveltejs/adapter-node'\n`)
+    })
+  }
+
+  it('skips example imports in comments and strings', async function() {
+    const example = "import adapter from '@sveltejs/adapter-auto'"
+    const prefix = `/*\n${example}\n*/\nconst sample = \`\n${example}\n\`\n`
+    sandbox().write('vite.config.js', prefix + 'import auto from "@sveltejs/adapter-auto";\n')
+    await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+    expect(sandbox().read('vite.config.js')).to.equal(prefix + 'import auto from "@sveltejs/adapter-node";\n')
+  })
+
+  for (const file of ['svelte.config.js', 'vite.config.ts']) {
+    it(`switches adapter-static in ${file} to produce the Node entrypoint`, async function() {
+      sandbox().write(file, 'import adapter from "@sveltejs/adapter-static";\n')
+      await sandbox().run({ devDependencies: { '@sveltejs/kit': '*', '@sveltejs/adapter-static': '*' } })
+      expect(sandbox().read(file)).to.equal('import adapter from "@sveltejs/adapter-node";\n')
+      expect(sandbox().read('Dockerfile')).to.include('CMD [ "node", "./build/index.js" ]')
+    })
+  }
+
+  it('switches all runtime adapters without changing type imports or re-exports', async function() {
+    const prefix = "import type { Config } from '@sveltejs/adapter-netlify'\nexport { default as other } from '@sveltejs/adapter-static'\n"
+    const adapters = "import a from '@sveltejs/adapter-cloudflare'\nimport b from '@sveltejs/adapter-netlify'\n"
+    sandbox().write('svelte.config.ts', prefix + adapters)
+    await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+    expect(sandbox().read('svelte.config.ts')).to.equal(prefix + "import a from '@sveltejs/adapter-node'\nimport b from '@sveltejs/adapter-node'\n")
+  })
+
+  it('leaves an unparseable config alone and checks the next file', async function() {
+    const broken = "import adapter from '@sveltejs/adapter-auto'\nexport default {"
+    sandbox().write('svelte.config.ts', broken)
+    sandbox().write('vite.config.ts', "import adapter from '@sveltejs/adapter-vercel'\n")
+    await sandbox().run({ devDependencies: { '@sveltejs/kit': '*' } })
+    expect(sandbox().read('svelte.config.ts')).to.equal(broken)
+    expect(sandbox().output.join('\n')).to.include('svelte.config.ts')
+    expect(sandbox().read('vite.config.ts')).to.equal("import adapter from '@sveltejs/adapter-node'\n")
   })
 
   it('leaves adapter-node alone', async function() {

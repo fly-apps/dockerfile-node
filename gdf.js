@@ -1232,12 +1232,37 @@ export class GDF {
       }
     }
 
-    // ensure the correct svelte adapter is selected
-    if (this.svelte && fs.existsSync(path.join(appdir, 'svelte.config.js'))) {
-      let config = fs.readFileSync(path.join(appdir, 'svelte.config.js'), 'utf-8')
-      if (config.includes('@sveltejs/adapter-') && !config.includes('@sveltejs/adapter-node')) {
-        config = config.replace(/@sveltejs\/adapter-[-\w]+/, '@sveltejs/adapter-node')
-        fs.writeFileSync(path.join(appdir, 'svelte.config.js'), config)
+    // The SvelteKit image starts build/index.js, which requires adapter-node.
+    // SvelteKit 3 starters configure the adapter in vite.config.
+    if (this.svelte) {
+      // The WebAssembly build requires SIMD, which isn't available on all Node 16 releases.
+      const { init, parse } = await import('es-module-lexer/js')
+      await init()
+
+      for (const name of ['svelte.config.js', 'svelte.config.ts', 'vite.config.js', 'vite.config.ts']) {
+        const file = path.join(appdir, name)
+        if (!fs.existsSync(file)) continue
+
+        const config = fs.readFileSync(file, 'utf-8')
+        if (!config.includes('@sveltejs/adapter-')) continue
+
+        let imports
+        try {
+          imports = parse(config, file)[0]
+        } catch {
+          console.error(`Could not parse ${name}. Check that it uses @sveltejs/adapter-node.`)
+          continue
+        }
+
+        // Edit from the end so earlier import offsets stay valid.
+        let updated = config
+        for (const entry of imports.reverse()) {
+          if (entry.type !== 'static' || entry.typeOnly || !config.startsWith('import', entry.importStart)) continue
+          if (!/^@sveltejs\/adapter-[\w-]+$/.test(entry.specifier) || entry.specifier === '@sveltejs/adapter-node') continue
+
+          updated = updated.slice(0, entry.start) + '@sveltejs/adapter-node' + updated.slice(entry.end)
+        }
+        if (updated !== config) fs.writeFileSync(file, updated)
       }
     }
 
