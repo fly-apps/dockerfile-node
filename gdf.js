@@ -236,6 +236,21 @@ export class GDF {
     if (dbUrl.startsWith('file:')) return new URL(dbUrl).pathname
   }
 
+  // Where Prisma keeps a Shopify app's sqlite database. Shopify's template
+  // has `url = "file:dev.sqlite"`, which prismaFile reads as /dev.sqlite, but
+  // Prisma resolves relative paths from the schema's directory, so
+  // `prisma migrate deploy` and the client use prisma/dev.sqlite.
+  get prismaSchemaFile() {
+    if (!this.shopify) return null
+
+    const schema = path.join(this._appdir, 'prisma/schema.prisma')
+    if (!fs.existsSync(schema)) return null
+
+    const dbUrl = fs.readFileSync(schema, 'utf-8').match(/url\s*=\s*"(.*?)"/)?.[1]
+    if (!dbUrl?.startsWith('file:') || dbUrl.startsWith('file:/')) return null
+    return path.posix.join('prisma', dbUrl.slice(5))
+  }
+
   get prismaEnv() {
     const schema = path.join(this._appdir, 'prisma/schema.prisma')
     if (!fs.existsSync(schema)) return null
@@ -1229,6 +1244,16 @@ export class GDF {
         }
       } catch {
         await this.#writeTemplateFile('.dockerignore.ejs', '.dockerignore')
+      }
+    } else if (this.sqlite3 && this.prismaSchemaFile) {
+      // Shopify's template ships a .dockerignore without its sqlite file, so
+      // `shopify app dev`'s local database would be copied into the image
+      // and used instead of the one on the volume
+      const dockerignore = fs.readFileSync(path.join(appdir, '.dockerignore'), 'utf-8')
+      const file = this.prismaSchemaFile
+      if (!dockerignore.includes(path.posix.basename(file))) {
+        console.log(`${chalk.bold.green('update'.padStart(11))}  .dockerignore`)
+        fs.appendFileSync(path.join(appdir, '.dockerignore'), `\n# sqlite3 database\n${file}\n${file}-journal\n`)
       }
     }
 

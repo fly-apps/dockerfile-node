@@ -328,6 +328,13 @@ GDF.extend(class extends GDF {
       return files[0]
     }
 
+    // Multiple files found and no terminal to ask in (coding agents, CI,
+    // --yes): the prompt would crash, so say what was skipped and carry on
+    if (!process.stdin.isTTY) {
+      console.log(`${chalk.bold.yellow('warn'.padStart(11))}  Found ${files.join(', ')} and can't ask which to use, so Shopify setup was skipped. Run fly launch in a terminal without --yes to pick one, or set SHOPIFY_API_KEY, SCOPES, SHOPIFY_APP_URL and the SHOPIFY_API_SECRET secret yourself: https://fly.io/docs/js/shopify/#set-it-up-yourself`)
+      return null
+    }
+
     // Multiple files found, prompt user to select one
     const { default: inquirer } = await import('inquirer')
     const { selectedFile } = await inquirer.prompt([

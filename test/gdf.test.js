@@ -185,6 +185,39 @@ describe('gdf: databases', function() {
     expect(gdf.prismaEnv).to.equal(undefined)
   })
 
+  it("finds a Shopify app's sqlite file in the prisma directory", async function() {
+    sandbox().write('shopify.app.toml', 'client_id = "abc123"\n')
+    sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:dev.sqlite"'))
+    const gdf = await sandbox().run({ dependencies: { '@prisma/client': '^6' } })
+    expect(gdf.prismaFile).to.equal('/dev.sqlite')
+    expect(gdf.prismaSchemaFile).to.equal('prisma/dev.sqlite')
+  })
+
+  it('links the schema-relative sqlite file onto the volume in dbsetup.js', async function() {
+    sandbox().write('shopify.app.toml', 'client_id = "abc123"\n')
+    sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:dev.sqlite"'))
+    sandbox().write('Dockerfile', 'FROM node:22-alpine\nCMD ["npm", "run", "docker-start"]\n')
+    await sandbox().run({ dependencies: { '@prisma/client': '^6' } }, { skip: true, force: false })
+    const dbsetup = sandbox().read('dbsetup.js')
+    expect(dbsetup).to.include("const schemaSource = path.resolve('prisma/dev.sqlite')")
+    expect(dbsetup).to.include('fs.symlinkSync(target, schemaSource)')
+    // the link earlier versions generated is kept
+    expect(dbsetup).to.include("const source = path.resolve('/dev.sqlite')")
+  })
+
+  it('leaves the sqlite file of apps that are not Shopify apps alone', async function() {
+    sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:./dev.db"'))
+    const gdf = await sandbox().run({ dependencies: { '@prisma/client': '^5' } })
+    expect(gdf.prismaSchemaFile).to.equal(null)
+  })
+
+  it('does not add a schema link for an absolute prisma url', async function() {
+    sandbox().write('shopify.app.toml', 'client_id = "abc123"\n')
+    sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:///data/sqlite.db"'))
+    const gdf = await sandbox().run({ dependencies: { '@prisma/client': '^6' } })
+    expect(gdf.prismaSchemaFile).to.equal(null)
+  })
+
   it('extracts the sqlite file from an absolute prisma url', async function() {
     sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:///data/sqlite.db"'))
     const gdf = await sandbox().run({ dependencies: { '@prisma/client': '^5' } })

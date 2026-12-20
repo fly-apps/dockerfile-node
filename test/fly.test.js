@@ -473,6 +473,35 @@ describe('fly: shopify (env and config)', function() {
     expect(sandbox().output.join('\n')).to.include('shopify app config create')
   })
 
+  it('warns and skips Shopify setup when several configs exist and there is no terminal', async function() {
+    sandbox().stub('shopify')
+    sandbox().write('shopify.app.toml', config)
+    sandbox().write('shopify.app.production.toml', config)
+    const isTTY = process.stdin.isTTY
+    process.stdin.isTTY = false
+    try {
+      await sandbox().run({})
+    } finally {
+      process.stdin.isTTY = isTTY
+    }
+    expect(sandbox().exitCode).to.equal(null)
+    expect(sandbox().output.join('\n')).to.include('shopify.app.production.toml')
+    expect(sandbox().calls().filter(call => call.startsWith('shopify app') || call.includes('SHOPIFY_API_SECRET'))).to.deep.equal([])
+  })
+
+  it("keeps the template's sqlite file out of the image", async function() {
+    sandbox().stub('shopify')
+    sandbox().write('shopify.app.toml', config)
+    sandbox().write('.dockerignore', 'node_modules\n')
+    sandbox().write('prisma/schema.prisma', 'datasource db {\n  provider = "sqlite"\n  url      = "file:dev.sqlite"\n}\n')
+    await sandbox().run({ dependencies: { '@prisma/client': '^6' } })
+    expect(sandbox().read('.dockerignore')).to.equal('node_modules\n\n# sqlite3 database\nprisma/dev.sqlite\nprisma/dev.sqlite-journal\n')
+
+    // and leaves it alone once it is there
+    await sandbox().run({ dependencies: { '@prisma/client': '^6' } })
+    expect(sandbox().read('.dockerignore').match(/dev\.sqlite\n/g)).to.have.length(1)
+  })
+
   it('does not set remix secrets for shopify remix apps', async function() {
     sandbox().stub('shopify')
     sandbox().write('shopify.app.toml', config)
