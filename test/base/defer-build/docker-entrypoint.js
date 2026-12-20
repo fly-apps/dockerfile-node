@@ -14,6 +14,10 @@ const env = { ...process.env }
     const target = '/data/' + path.basename(source)
     if (!fs.existsSync(source) && fs.existsSync('/data')) fs.symlinkSync(target, source)
 
+    // prisma resolves relative sqlite paths from the schema's directory
+    const schemaSource = path.resolve('prisma/dev.db')
+    if (schemaSource !== source && !fs.existsSync(schemaSource) && fs.existsSync(path.dirname(schemaSource)) && fs.existsSync('/data')) fs.symlinkSync(target, schemaSource)
+
     // prepare database
     await exec('npx prisma migrate deploy')
     await exec('npm run build')

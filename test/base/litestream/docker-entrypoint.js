@@ -13,6 +13,10 @@ const env = { ...process.env }
     const source = path.resolve('./dev.db')
     const target = '/data/' + path.basename(source)
     if (!fs.existsSync(source) && fs.existsSync('/data')) fs.symlinkSync(target, source)
+
+    // prisma resolves relative sqlite paths from the schema's directory
+    const schemaSource = path.resolve('prisma/dev.db')
+    if (schemaSource !== source && !fs.existsSync(schemaSource) && fs.existsSync(path.dirname(schemaSource)) && fs.existsSync('/data')) fs.symlinkSync(target, schemaSource)
     const newDb = !fs.existsSync(target)
     if (newDb && process.env.BUCKET_NAME) {
       await exec(`litestream restore -config litestream.yml -if-replica-exists ${target}`)

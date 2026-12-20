@@ -185,6 +185,30 @@ describe('gdf: databases', function() {
     expect(gdf.prismaEnv).to.equal(undefined)
   })
 
+  it('treats a prisma url without ./ (file:dev.sqlite) as relative', async function() {
+    sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:dev.sqlite"'))
+    const gdf = await sandbox().run({ dependencies: { '@prisma/client': '^5' } })
+    expect(gdf.prismaFile).to.equal('dev.sqlite')
+    expect(gdf.prismaSchemaFile).to.equal('prisma/dev.sqlite')
+  })
+
+  it('links the schema-relative sqlite file onto the volume in dbsetup.js', async function() {
+    sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:dev.sqlite"'))
+    sandbox().write('Dockerfile', 'FROM node:22-alpine\nCMD ["npm", "run", "docker-start"]\n')
+    await sandbox().run({ dependencies: { '@prisma/client': '^5' } }, { skip: true, force: false })
+    const dbsetup = sandbox().read('dbsetup.js')
+    expect(dbsetup).to.include("const schemaSource = path.resolve('prisma/dev.sqlite')")
+    expect(dbsetup).to.include('fs.symlinkSync(target, schemaSource)')
+    // the cwd-relative link older versions generated is kept
+    expect(dbsetup).to.include("const source = path.resolve('dev.sqlite')")
+  })
+
+  it('does not add a schema link for an absolute prisma url', async function() {
+    sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:///data/sqlite.db"'))
+    const gdf = await sandbox().run({ dependencies: { '@prisma/client': '^5' } })
+    expect(gdf.prismaSchemaFile).to.equal(null)
+  })
+
   it('extracts the sqlite file from an absolute prisma url', async function() {
     sandbox().write('prisma/schema.prisma', schema('sqlite', '"file:///data/sqlite.db"'))
     const gdf = await sandbox().run({ dependencies: { '@prisma/client': '^5' } })

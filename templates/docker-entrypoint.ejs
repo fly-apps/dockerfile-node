@@ -79,6 +79,12 @@ if (process.env.DATABASE_URL) {
 <%= tab(n) %>source = path.resolve('./.output/server', '<%- prismaFile %>')
 <% } -%>
 <%= tab(n) %>if (!fs.existsSync(source) && fs.existsSync('/data')) fs.symlinkSync(target, source)
+<% if (prismaSchemaFile) { -%>
+
+<%= tab(n) %>// prisma resolves relative sqlite paths from the schema's directory
+<%= tab(n) %>const schemaSource = path.resolve('<%- prismaSchemaFile %>')
+<%= tab(n) %>if (schemaSource !== source && !fs.existsSync(schemaSource) && fs.existsSync(path.dirname(schemaSource)) && fs.existsSync('/data')) fs.symlinkSync(target, schemaSource)
+<% } -%>
 <% } else if (sqlite3 && prismaEnv) { -%>
 <%= tab(n) %>const url = new URL(process.env.<%= prismaEnv %>)
 <%= tab(n) %>const target = url.protocol === 'file:' && url.pathname

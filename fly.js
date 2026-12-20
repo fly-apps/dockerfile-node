@@ -328,6 +328,15 @@ GDF.extend(class extends GDF {
       return files[0]
     }
 
+    // Multiple files found and no terminal to ask in (coding agents, CI):
+    // fail visibly instead of crashing in the prompt and launching an app
+    // that has none of its Shopify settings
+    if (!process.stdin.isTTY) {
+      this.setExit(42)
+      console.log(`${chalk.bold.red('error'.padStart(11))}  Found ${files.join(', ')}; run this in a terminal to pick one, or set SHOPIFY_API_KEY, SCOPES, SHOPIFY_APP_URL and the SHOPIFY_API_SECRET secret yourself (see https://fly.io/docs/js/shopify/).`)
+      return null
+    }
+
     // Multiple files found, prompt user to select one
     const { default: inquirer } = await import('inquirer')
     const { selectedFile } = await inquirer.prompt([
