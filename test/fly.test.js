@@ -473,7 +473,7 @@ describe('fly: shopify (env and config)', function() {
     expect(sandbox().output.join('\n')).to.include('shopify app config create')
   })
 
-  it('fails with exit code 42 when several configs exist and there is no terminal', async function() {
+  it('warns and skips Shopify setup when several configs exist and there is no terminal', async function() {
     sandbox().stub('shopify')
     sandbox().write('shopify.app.toml', config)
     sandbox().write('shopify.app.production.toml', config)
@@ -484,9 +484,9 @@ describe('fly: shopify (env and config)', function() {
     } finally {
       process.stdin.isTTY = isTTY
     }
-    expect(sandbox().exitCode).to.equal(42)
+    expect(sandbox().exitCode).to.equal(null)
     expect(sandbox().output.join('\n')).to.include('shopify.app.production.toml')
-    expect(sandbox().calls().filter(call => call.startsWith('shopify app deploy'))).to.deep.equal([])
+    expect(sandbox().calls().filter(call => call.startsWith('shopify app') || call.includes('SHOPIFY_API_SECRET'))).to.deep.equal([])
   })
 
   it("keeps the template's sqlite file out of the image", async function() {

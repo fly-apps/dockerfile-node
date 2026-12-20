@@ -328,12 +328,10 @@ GDF.extend(class extends GDF {
       return files[0]
     }
 
-    // Multiple files found and no terminal to ask in (coding agents, CI):
-    // fail visibly instead of crashing in the prompt and launching an app
-    // that has none of its Shopify settings
+    // Multiple files found and no terminal to ask in (coding agents, CI,
+    // --yes): the prompt would crash, so say what was skipped and carry on
     if (!process.stdin.isTTY) {
-      this.setExit(42)
-      console.log(`${chalk.bold.red('error'.padStart(11))}  Found ${files.join(', ')}; run this in a terminal to pick one, or set SHOPIFY_API_KEY, SCOPES, SHOPIFY_APP_URL and the SHOPIFY_API_SECRET secret yourself (see https://fly.io/docs/js/shopify/).`)
+      console.log(`${chalk.bold.yellow('warn'.padStart(11))}  Found ${files.join(', ')} and can't ask which to use, so Shopify setup was skipped. Run fly launch in a terminal without --yes to pick one, or set SHOPIFY_API_KEY, SCOPES, SHOPIFY_APP_URL and the SHOPIFY_API_SECRET secret yourself: https://fly.io/docs/js/shopify/#set-it-up-yourself`)
       return null
     }
 
