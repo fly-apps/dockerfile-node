@@ -588,13 +588,13 @@ export class GDF {
     if (this.#pj.engines?.node) {
       // determine minimal version from package.json
       const { node } = this.#pj.engines
-      const minversion = node.match(/\d+(\.\d+(\.\d+)?)?/)?.[0].split('.')
+      const minversion = (node.match(/\d+(\.\d+(\.\d+)?)?/)?.[0] ?? '0').split('.').map(Number)
       if (node.includes('>') && !node.includes('=')) {
-        minversion.push(parseInt(minversion.pop()) + 1)
+        minversion.push(minversion.pop() + 1)
       }
 
       // ensure version is at least the minimum
-      version = version.split('.')
+      version = version.split('.').map(Number)
       for (let i = 0; i < version.length; i++) {
         if (minversion[i] > version[i]) {
           version = minversion

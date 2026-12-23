@@ -649,17 +649,36 @@ describe('gdf: node version', function() {
     expect(gdf.nodeVersion).to.equal(currentNode)
   })
 
-  // BUG: version components are compared as strings, so "8" > "22" and an
-  // app declaring support for node 8+ gets a node 8 image.
-  it.skip('keeps the running version for single digit minimums', async function() {
+  it('keeps the running version for single digit minimums', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=8' } })
     expect(gdf.nodeVersion).to.equal(currentNode)
   })
 
-  // BUG: same string comparison; "100" < "22" so the minimum is ignored.
-  it.skip('raises the version for three digit minimums', async function() {
+  it('raises the version for three digit minimums', async function() {
     const gdf = await sandbox().run({ engines: { node: '>=100' } })
     expect(gdf.nodeVersion).to.equal('100')
+  })
+
+  it('compares minor versions as numbers', async function() {
+    const running = Object.getOwnPropertyDescriptor(process, 'version')
+    try {
+      Object.defineProperty(process, 'version', { ...running, value: 'v22.9.0' })
+      let gdf = await sandbox().run({ engines: { node: '>=22.12.0' } })
+      expect(gdf.nodeVersion).to.equal('22.12.0')
+
+      Object.defineProperty(process, 'version', { ...running, value: 'v20.15.0' })
+      gdf = await sandbox().run({ engines: { node: '>=20.9.0' } })
+      expect(gdf.nodeVersion).to.equal('20.15.0')
+    } finally {
+      Object.defineProperty(process, 'version', running)
+    }
+  })
+
+  it('keeps the running version when engines.node names no version', async function() {
+    for (const node of ['*', 'lts/*']) {
+      const gdf = await sandbox().run({ engines: { node } })
+      expect(gdf.nodeVersion).to.equal(currentNode)
+    }
   })
 
   it('installs python-is-python3 on node 17+', async function() {
