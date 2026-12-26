@@ -199,7 +199,8 @@ export class GDF {
   }
 
   get vite() {
-    return !!(this.#pj.scripts?.dev === 'vite') && !this.tanstackStart
+    const command = this.#pj.scripts?.dev?.trim().split(/\s+/)[0]
+    return command === 'vite' && !this.tanstackStart && !this.svelte && !this.astro && !this.remix
   }
 
   // Does this application use remix.run?
